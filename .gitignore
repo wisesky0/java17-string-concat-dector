@@ -1,0 +1,8 @@
+target/
+*.class
+*.jar
+!src/test/resources/*.jar.original
+.idea/
+*.iml
+.vscode/
+.DS_Store
