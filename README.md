@@ -148,6 +148,27 @@ AUTO 추천은 강제가 아니라 리포트에 "추천 패턴"으로 표기되�
 | SK-05 | bytecode arity ↔ AST 피연산자 수 불일치 |
 | SK-06 | 입력측 텍스트블록 포함 |
 | SK-07 | (TEXT_BLOCK) 인라인 리터럴에 `%` 포함 |
+| NO-SOURCE-MATCH | finding 라인에 소스 `+` 체인 없음 — 생성 코드(Lombok 등) 추정 |
+
+### 5.1 Lombok `@Data` / `@ToString` 등 생성 코드
+
+Lombok `@Data`·`@ToString`은 컴파일 시 `toString()`을 **자동 생성**한다. 필드가 많으면 이
+생성된 `toString()`이 high-arity concat을 포함하므로 **Phase 1(detect)에서 정상적으로
+탐지된다** — 실제 런타임 위험이 맞다. 단, Lombok이 생성 바이트코드의 `LineNumberTable`을
+**어노테이션 라인**(예: `@Data` 줄)에 귀속시키므로 finding의 라인이 그 어노테이션을 가리킨다.
+
+**Phase 2(migrate) 동작**: 해당 라인의 소스에는 `+` 체인이 존재하지 않는다(코드는 컴파일러가
+생성). 따라서 자동 변환되지 **않고**, `manual-review.json`에 `NO-SOURCE-MATCH`로 기록된다.
+즉 잘못된 변환은 일어나지 않으며, 소스도 변경되지 않는다(NFR-04).
+
+생성 코드의 concat은 소스 `+` 재작성으로 고칠 수 없으므로 다음 중 하나로 대응한다.
+
+- **탐지 제외**: DTO/엔티티 패키지를 `excludes`로 제외 — 예: `<exclude>com/lguplus/**/dto/**</exclude>`
+- **빌드 옵션**: `javac -XDstringConcat=inline` 으로 모듈 빌드 → JEP 280 이전 StringBuilder
+  바이트코드 생성(소스·Lombok 수정 없이 회피)
+- **JDK 업그레이드**: JDK 23+/백포트로 올려 `-Djava.lang.invoke.StringConcat.highArityThreshold` 사용
+- **필드 수 축소 / 커스텀 `toString`**: `@ToString.Exclude` 또는 직접 작성한 `toString()`으로 arity 감소
+  (직접 작성한 concat이라면 본 플러그인이 정상 변환)
 
 ---
 

@@ -114,8 +114,13 @@ public final class SourceMigrator {
         for (Finding f : findings) {
             BinaryExpr root = locateChainRoot(cu, f);
             if (root == null) {
+                // 소스 해당 라인에 + 체인이 없음. 대표 사례: Lombok @Data/@ToString 등이
+                // 컴파일 시 생성한 toString()의 concat (LineNumberTable이 어노테이션 라인을
+                // 가리킴). 생성 코드는 소스에 존재하지 않아 자동 변환 불가 → 보류한다.
                 report.recordManualReview(new MigrationReport.ManualReviewItem(
-                        f, "SK-05", snippet("(라인 " + f.getLine() + "에서 매칭되는 concat 체인 없음)"),
+                        f, "NO-SOURCE-MATCH",
+                        snippet("(라인 " + f.getLine() + "에 + 체인 없음 — 생성 코드(Lombok 등) 추정. "
+                                + "소스 변환 불가, excludes/대체 노선 권장)"),
                         recommendName(f)));
                 continue;
             }
