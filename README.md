@@ -40,6 +40,34 @@ mvn concat:migrate   → Phase 1 + Phase 2 (JavaParser 소스 변환)
 명시적이어야 함)하도록 분리되어 있다. `.original`은 `package`(repackage) 이후 생성되므로
 `detect`의 기본 바인딩은 **`verify`** 다.
 
+### 2.1 이미 빌드된 `xxx.jar.original`로 detect만 단독 실행
+
+`mvn package`로 이미 `.original`이 생성되어 있다면, 빌드 라이프사이클을 다시 돌리지 않고
+`detect` goal만 직접 호출해 탐지·리포트할 수 있다. `-Dconcat.inputJar`로 대상 jar를 지정한다.
+
+```bash
+# 풀 좌표로 detect goal 단독 실행 (pluginGroup 등록 불필요)
+mvn com.lguplus.wafful.plugins:concat-migrator-maven-plugin:1.0.0:detect \
+    -Dconcat.inputJar=target/myapp-1.0.0.jar.original
+
+# settings.xml에 pluginGroup(com.lguplus.wafful.plugins) 등록 시 단축 호출
+mvn concat:detect -Dconcat.inputJar=target/myapp-1.0.0.jar.original
+```
+
+자주 쓰는 옵션을 함께 줄 수 있다.
+
+```bash
+mvn concat:detect \
+    -Dconcat.inputJar=target/myapp-1.0.0.jar.original \
+    -Dconcat.threshold=20 \          # arity 임계값
+    -Dconcat.failOnFound=true \      # 위반 시 빌드 실패(게이트키핑)
+    -Dconcat.generateHtml=true       # HTML 리포트 동시 생성
+```
+
+> 산출물은 `${project.build.directory}`(기본 `target/`)에 `findings.json`,
+> `concat-report.html`로 생성된다. 출력 위치는 `-Dconcat.outputDirectory=...`로 바꿀 수 있다.
+> `detect`는 소스를 절대 변경하지 않는다(NFR-04).
+
 ---
 
 ## 3. 설정 (pom.xml)
