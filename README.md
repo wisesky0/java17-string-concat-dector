@@ -108,6 +108,8 @@ mvn concat:detect \
 | 변환 패턴 | `concat.pattern` | `-Dconcat.pattern=TEXT_BLOCK` |
 | 모드 | `concat.mode` | `-Dconcat.mode=apply` |
 | 빌드 실패 | `concat.failOnFound` | `-Dconcat.failOnFound=true` |
+| Lombok toString 생성 | `concat.lombokToString` | `-Dconcat.lombokToString=false` |
+| 생성 toString 안전 폴백 | `concat.lombokSafeToString` | `-Dconcat.lombokSafeToString=false` |
 
 ---
 
@@ -150,25 +152,46 @@ AUTO 추천은 강제가 아니라 리포트에 "추천 패턴"으로 표기되�
 | SK-07 | (TEXT_BLOCK) 인라인 리터럴에 `%` 포함 |
 | NO-SOURCE-MATCH | finding 라인에 소스 `+` 체인 없음 — 생성 코드(Lombok 등) 추정 |
 
-### 5.1 Lombok `@Data` / `@ToString` 등 생성 코드
+### 5.1 Lombok `@Data` / `@ToString` / `@Value` 생성 코드 → 명시적 `toString()` 자동 생성
 
-Lombok `@Data`·`@ToString`은 컴파일 시 `toString()`을 **자동 생성**한다. 필드가 많으면 이
-생성된 `toString()`이 high-arity concat을 포함하므로 **Phase 1(detect)에서 정상적으로
-탐지된다** — 실제 런타임 위험이 맞다. 단, Lombok이 생성 바이트코드의 `LineNumberTable`을
-**어노테이션 라인**(예: `@Data` 줄)에 귀속시키므로 finding의 라인이 그 어노테이션을 가리킨다.
+Lombok `@Data`·`@ToString`·`@Value`는 컴파일 시 `toString()`을 **자동 생성**한다. 필드가 많으면
+이 생성 `toString()`이 high-arity concat을 포함하므로 **Phase 1(detect)에서 탐지된다** — 실제
+런타임 위험이 맞다. Lombok이 생성 바이트코드의 `LineNumberTable`을 **어노테이션 라인**(예: `@Data`
+줄)에 귀속시키므로 finding 라인이 그 어노테이션을 가리킨다.
 
-**Phase 2(migrate) 동작**: 해당 라인의 소스에는 `+` 체인이 존재하지 않는다(코드는 컴파일러가
-생성). 따라서 자동 변환되지 **않고**, `manual-review.json`에 `NO-SOURCE-MATCH`로 기록된다.
-즉 잘못된 변환은 일어나지 않으며, 소스도 변경되지 않는다(NFR-04).
+소스에는 `+` 체인이 없으므로 일반 변환으로는 고칠 수 없다. 대신 `concat:migrate`는 클래스에
+**명시적 `toString()`을 StringBuilder로 생성**한다(클래스에 `toString()`이 있으면 Lombok은 생성을
+건너뛰므로, 우리가 넣은 메서드가 Lombok 출력을 대체한다). 기본 활성(`-Dconcat.lombokToString`).
 
-생성 코드의 concat은 소스 `+` 재작성으로 고칠 수 없으므로 다음 중 하나로 대응한다.
+- **출력 동일성 보장**: 생성 `toString()`의 런타임 문자열은 Lombok과 **바이트 단위로 동일**하다
+  (실제 Lombok 컴파일과 비교하는 골든 테스트로 검증). 지원: 선언순 필드·static/`$` 제외·
+  `includeFieldNames`·`callSuper`·`@ToString.Exclude`/`@ToString.Include(name/rank)`·`of`/`exclude`·
+  `onlyExplicitlyIncluded`·배열(`Arrays.toString`/`deepToString`)·소스 선언 getter 사용. 지원하지
+  못하는 구성은 보류(`manual-review.json`).
+- **`@jakarta.annotation.Generated` 마커**: 생성 메서드에 `@Override @jakarta.annotation.Generated(`
+  `value="com.lguplus.wafful.plugins:concat-migrator", comments="lombok-toString")`를 부착한다.
+  이 마커로 "우리 생성물"을 식별해 **재실행 시 삭제 후 재생성(멱등, NFR-03)** 하며, 사용자가 손수
+  작성한 `toString()`(마커 없음)은 **절대 변경하지 않는다**. 결정성을 위해 타임스탬프는 넣지 않는다.
+- **안전 폴백**: 생성 `toString()`은 `try/catch`로 감싸 실행 중 오류가 나면 무시하고 Object 기본
+  표현(`ClassName@hex`, `identityHashCode` 사용)을 반환한다(`-Dconcat.lombokSafeToString`, 기본 활성).
+  toString이 로깅 중 예외로 전체 흐름을 깨뜨리지 않게 한다.
 
-- **탐지 제외**: DTO/엔티티 패키지를 `excludes`로 제외 — 예: `<exclude>com/lguplus/**/dto/**</exclude>`
-- **빌드 옵션**: `javac -XDstringConcat=inline` 으로 모듈 빌드 → JEP 280 이전 StringBuilder
-  바이트코드 생성(소스·Lombok 수정 없이 회피)
-- **JDK 업그레이드**: JDK 23+/백포트로 올려 `-Djava.lang.invoke.StringConcat.highArityThreshold` 사용
-- **필드 수 축소 / 커스텀 `toString`**: `@ToString.Exclude` 또는 직접 작성한 `toString()`으로 arity 감소
-  (직접 작성한 concat이라면 본 플러그인이 정상 변환)
+> 전제: `@jakarta.annotation.Generated`는 SOURCE 리텐션이므로 대상 프로젝트의 **컴파일 클래스패스에
+> `jakarta.annotation-api`** 가 있어야 한다(Spring Boot가 전이 제공). 없으면 의존성을 추가하거나
+> `-Dconcat.lombokToString=false`로 비활성화한다.
+
+생성을 원치 않으면 다음 대체 노선도 가능하다.
+
+- **탐지 제외**: `<exclude>com/lguplus/**/dto/**</exclude>`
+- **빌드 옵션**: `javac -XDstringConcat=inline` (소스·Lombok 수정 없이 회피)
+- **JDK 업그레이드**: JDK 23+/백포트의 `-Djava.lang.invoke.StringConcat.highArityThreshold`
+
+```bash
+# Lombok toString 생성 포함 변환 (기본 활성)
+mvn concat:migrate -Dconcat.mode=apply
+# Lombok 생성 비활성
+mvn concat:migrate -Dconcat.mode=apply -Dconcat.lombokToString=false
+```
 
 ---
 

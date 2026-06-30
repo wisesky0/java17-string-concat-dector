@@ -32,6 +32,14 @@ public class MigrateMojo extends AbstractConcatMojo {
     @Parameter(property = "concat.mode", defaultValue = "dry-run")
     private String mode;
 
+    /** Lombok @ToString/@Data/@Value 생성 toString을 명시적 소스로 생성할지 (Q2=B 기본 동작). */
+    @Parameter(property = "concat.lombokToString", defaultValue = "true")
+    private boolean lombokToString;
+
+    /** 생성한 toString을 try/catch로 감싸 오류 시 Object 기본 표현 반환할지. */
+    @Parameter(property = "concat.lombokSafeToString", defaultValue = "true")
+    private boolean lombokSafeToString;
+
     @Override
     public void execute() throws MojoExecutionException {
         if (!Files.exists(inputJarPath())) {
@@ -57,7 +65,7 @@ public class MigrateMojo extends AbstractConcatMojo {
 
         PatternType requested = PatternType.parse(pattern);
         SourceMigrator migrator = new SourceMigrator(
-                requested, withCapacity, dryRun, backupDir.toPath());
+                requested, withCapacity, dryRun, backupDir.toPath(), lombokToString, lombokSafeToString);
 
         MigrationReport report;
         try {

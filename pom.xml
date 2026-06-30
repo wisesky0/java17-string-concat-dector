@@ -85,6 +85,19 @@
       <version>${maven.version}</version>
       <scope>test</scope>
     </dependency>
+    <!-- Lombok 골든 검증(실제 Lombok 출력 vs 생성물 비교)용 — 테스트 전용 -->
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <version>1.18.34</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>jakarta.annotation</groupId>
+      <artifactId>jakarta.annotation-api</artifactId>
+      <version>2.1.1</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
